@@ -1,0 +1,13 @@
+# upstream clones (fairchem @ 1d408a1, mlx source for reference); see README
+third_party/
+.venv/
+__pycache__/
+*.npy
+.DS_Store
+*.py[oc]
+.ruff_cache/
+.pytest_cache/
+build/
+dist/
+wheels/
+*.egg-info/

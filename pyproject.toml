@@ -1,0 +1,47 @@
+[project]
+name = "uma-mlx"
+version = "0.1.0"
+description = "fairchem UMA on Apple Silicon (MLX): ASE calculator, relaxation recipes and CLI"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "ase>=3.29.0",
+    "mlx>=0.32.4",
+    "numpy>=2.4.6",
+    "sella>=2.6.0",
+]
+
+[project.optional-dependencies]
+symmetry = ["spglib>=2.8.0"]  # relax(..., symmetry=True) / uma-mlx opt --symmetry
+
+[project.scripts]
+uma-mlx = "uma_mlx.cli:main"
+
+[dependency-groups]
+# fairchem is needed only to convert a checkpoint once (uma-mlx convert) and for the
+# comparisons against the official implementation in tests/ and bench/
+dev = [
+    "fairchem-core",
+    "pre-commit>=4.6.0",
+    "pytest>=8",
+    "rdkit>=2026.9.1",
+    "ruff>=0.17",
+    "spglib>=2.8.0",
+    "ty>=0.0.97",
+]
+
+[tool.uv.sources]
+fairchem-core = { path = "third_party/fairchem/packages/fairchem-core" }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["bench"]  # official.py (fairchem reference) and mols.py
+
+[tool.ruff.format]
+quote-style = "double"
