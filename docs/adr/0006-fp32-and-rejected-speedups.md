@@ -14,3 +14,5 @@ All computation stays in fp32. We measured each speedup below and rejected it. C
 | Edge chunks with `mx.checkpoint` | Peak memory drops by only about 20 %, because MLX evaluates the whole graph at once |
 | Cache a merged model per composition | Mixing experts on the GPU ([0004](0004-convert-once-no-torch-at-runtime.md)) already makes switching cheap |
 | JAX persistent compilation cache, to start the CLI faster | No change, because most of the time goes to importing JAX |
+| Split the `gather_rotate` VJP so that only `dx` is zero-filled | One kernel: 1.00 ms; split: 1.22 ms (pentacene crystal, 7k edges), because the second kernel recomputes the rotation |
+| `edge_degree` as `rotate_scatter(rad, 0, 0, wie)`, with no kernel of its own | 0.47 to 0.75 ms against 0.38 to 0.45 ms for the dedicated kernel (2.7k to 6.8k edges) |

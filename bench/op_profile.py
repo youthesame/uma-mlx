@@ -14,7 +14,7 @@ from mols import SMILES, from_smiles
 
 import uma_mlx.model as U
 from uma_mlx import UMACalculator
-from uma_mlx.kernels import edge_ops
+from uma_mlx.kernels import NP, edge_ops, so2_gate
 
 name = sys.argv[1] if len(sys.argv) > 1 else "atorvastatin"
 calc = UMACalculator(task_name="omol")
@@ -57,7 +57,7 @@ def piece(label, fn, *args):
 
 
 x = rn(N, 9, C)
-wig, wie = rn(E, 9, 9), rn(E, 9, 9)
+wig, wie = rn(E, NP), rn(E, NP)
 nx = S[f"{p}.edge_wise.so2_conv_1.rad_func.net.0.weight"].shape[1]
 xe = rn(E, nx)
 print(f"{name}: N={N} E={E}")
@@ -82,17 +82,16 @@ t["gather"] = piece(
 m = ops[0](x, wig, rad)
 
 
-def middle(m0, m1, m2):  # edge_messages between the two kernels
-    y0 = U.linear(S, P1 + ".fc_m0", m0)
-    g, y0 = y0[:, : 2 * C].reshape(E, 2, C), y0[:, 2 * C :].reshape(E, 3, C)
-    sg = mx.sigmoid(g)
-    y0 = y0 * mx.sigmoid(mx.concatenate([y0[:, :1], g], 1))
-    y1 = (m1 @ S[P1 + ".so2_m_conv.0.fc.wc"]).reshape(E, 2, 2, C) * sg[:, None]
-    y2 = (m2 @ S[P1 + ".so2_m_conv.1.fc.wc"]).reshape(E, 2, C) * sg[:, 1:2]
+def middle(m0, m1, m2):  # edge_messages between the gather and scatter kernels
+    o0, o1, o2 = so2_gate(  # ty: ignore[not-iterable] (mx.custom_function)
+        U.linear(S, P1 + ".fc_m0", m0),
+        m1 @ S[P1 + ".so2_m_conv.0.fc.wc"],
+        m2 @ S[P1 + ".so2_m_conv.1.fc.wc"],
+    )
     return [
-        U.linear(S, P2 + ".fc_m0", y0.reshape(E, -1)),
-        y1.reshape(E, -1) @ S[P2 + ".so2_m_conv.0.fc.wc"],
-        y2.reshape(E, -1) @ S[P2 + ".so2_m_conv.1.fc.wc"],
+        U.linear(S, P2 + ".fc_m0", o0),
+        o1 @ S[P2 + ".so2_m_conv.0.fc.wc"],
+        o2 @ S[P2 + ".so2_m_conv.1.fc.wc"],
     ]
 
 
@@ -109,7 +108,7 @@ def geo(q):
     D = U.wigner_l012(
         U.quat_edge_to_y(v / d[:, None]), S["bb.wigner_data.custom_kernels.C_l2"]
     )
-    return mx.concatenate([D.reshape(E, -1), d[:, None]], 1)
+    return mx.concatenate([D, d[:, None]], 1)
 
 
 piece("geometry + wigner (pos)", geo, pos)
