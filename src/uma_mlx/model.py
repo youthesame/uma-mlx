@@ -8,7 +8,7 @@ Weights come from a converted checkpoint (convert.py); experts are mixed by the 
 import mlx.core as mx
 import numpy as np
 
-from .kernels import edge_ops
+from .kernels import edge_ops, so2_gate
 
 
 def complex_weight(W):
@@ -101,44 +101,25 @@ def wigner_l012(q, C_l2):
     q2 = q[:, :, None] * q[:, None, :]
     q4 = q2[:, :, :, None, None] * q2[:, None, None, :, :]
     D2 = mx.einsum("nabcd,ijabcd->nij", q4, C_l2)
-    E = q.shape[0]
-    D = mx.concatenate(
-        [
-            mx.concatenate([mx.ones((E, 1, 1)), mx.zeros((E, 1, 8))], 2),
-            mx.concatenate([mx.zeros((E, 3, 1)), R, mx.zeros((E, 3, 5))], 2),
-            mx.concatenate([mx.zeros((E, 5, 4)), D2], 2),
-        ],
-        1,
-    )
-    return D
+    E = q.shape[0]  # the 35 nonzero entries of D: blocks l = 0, 1, 2 (kernels.PAIRS)
+    return mx.concatenate([mx.ones((E, 1)), R.reshape(E, 9), D2.reshape(E, 25)], 1)
 
 
 def edge_messages(S, p, C, x, x_edge, wig, wie, ops):
     """Edgewise block: gather + rotate (Metal), SO(2) conv 1, gate, SO(2) conv 2, rotate back +
     scatter (Metal). Messages stay as the m-blocks m0 [E, 3*ch], m+-1 [E, 4*ch], m+-2 [E, 2*ch]."""
-    gather_rotate, rotate_scatter = ops
+    gather_rotate, rotate_scatter, _ = ops
     p1, p2 = p + ".edge_wise.so2_conv_1", p + ".edge_wise.so2_conv_2"
     m0, m1, m2 = gather_rotate(x, wig, radial_mlp(S, p1 + ".rad_func", x_edge))
-    E = m0.shape[0]
-    y0 = linear(S, p1 + ".fc_m0", m0)
-    g, y0 = (
-        y0[:, : 2 * C].reshape(E, 2, C),
-        y0[:, 2 * C :].reshape(E, 3, C),
-    )  # gating for l = 1, 2
-    sg = mx.sigmoid(
-        g
-    )  # gate: SiLU on l = 0, sigmoid(g_l) on l > 0 (rows of m0: l = 0, 1, 2)
-    y0 = y0 * mx.sigmoid(mx.concatenate([y0[:, :1], g], 1))
-    y1 = (m1 @ S[p1 + ".so2_m_conv.0.fc.wc"]).reshape(E, 2, 2, C) * sg[
-        :, None
-    ]  # rows l = 1, 2
-    y2 = (m2 @ S[p1 + ".so2_m_conv.1.fc.wc"]).reshape(E, 2, C) * sg[
-        :, 1:2
-    ]  # rows l = 2
+    o0, o1, o2 = so2_gate(  # ty: ignore[not-iterable] (mx.custom_function)
+        linear(S, p1 + ".fc_m0", m0),
+        m1 @ S[p1 + ".so2_m_conv.0.fc.wc"],
+        m2 @ S[p1 + ".so2_m_conv.1.fc.wc"],
+    )
     return rotate_scatter(
-        linear(S, p2 + ".fc_m0", y0.reshape(E, -1)),
-        y1.reshape(E, -1) @ S[p2 + ".so2_m_conv.0.fc.wc"],
-        y2.reshape(E, -1) @ S[p2 + ".so2_m_conv.1.fc.wc"],
+        linear(S, p2 + ".fc_m0", o0),
+        o1 @ S[p2 + ".so2_m_conv.0.fc.wc"],
+        o2 @ S[p2 + ".so2_m_conv.1.fc.wc"],
         wie,
     )
 
@@ -202,10 +183,7 @@ def energy_fn(S, cfg, pos, cell, Z, src, dst, offsets, charge, spin, dataset):
     vec = mx.where(pad[:, None], 1.0 + cutoff, vec)
     dist = mx.linalg.norm(vec, axis=-1)
     q = quat_edge_to_y(vec / dist[:, None])  # gamma = 0 (reference is patched to match)
-    D = wigner_l012(q, S[b + "wigner_data.custom_kernels.C_l2"])
-    to_m = S[b + "mappingReduced.to_m"]
-    wig = to_m @ D
-    wig_inv = D.transpose(0, 2, 1) @ to_m.T
+    wig = wigner_l012(q, S[b + "wigner_data.custom_kernels.C_l2"])
     # node init
     x0 = S[b + "sphere_embedding.weight"][Z] + csd
     x = mx.concatenate([x0[:, None], mx.zeros((N, (L + 1) ** 2 - 1, C))], 1)
@@ -227,18 +205,17 @@ def energy_fn(S, cfg, pos, cell, Z, src, dst, offsets, charge, spin, dataset):
         ],
         1,
     )
-    wig_inv_env = wig_inv * env[:, None, None]
-    rad = radial_mlp(S, b + "edge_degree_embedding.rad_func", x_edge).reshape(
-        -1, L + 1, C
-    )
-    x = x.at[dst].add((wig_inv_env[:, :, : L + 1] @ rad) / 5.0)
+    wie = wig * env[:, None]  # rotation back, with the envelope
+    # edge degree embedding: the radial weights rotated back as m = 0 messages
+    rad = radial_mlp(S, b + "edge_degree_embedding.rad_func", x_edge) / 5.0
+    x = x + edge_ops(src.astype(mx.int32), dst.astype(mx.int32), N, C)[2](rad, wie)
     # message-passing blocks
     for i in range(nl):
         p = f"{b}blocks.{i}"
         res = x
         x = rms_norm_sh(S, p + ".norm_1", x)
         x = mx.concatenate([x[:, :1] + csd, x[:, 1:]], 1)
-        x = edgewise_chunked(S, p, cfg, x, x_edge, wig, wig_inv_env, src, dst) + res
+        x = edgewise_chunked(S, p, cfg, x, x_edge, wig, wie, src, dst) + res
         res = x
         x = rms_norm_sh(S, p + ".norm_2", x)
         a = p + ".atom_wise"

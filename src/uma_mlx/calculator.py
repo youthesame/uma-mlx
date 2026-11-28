@@ -11,7 +11,7 @@ from ase.neighborlist import neighbor_list
 from .convert import read_meta, weights_path
 from .model import complex_weight, efs, mole_coefficients, postprocess
 
-PAD = 128  # padded edge counts are multiples of this
+PAD = 32  # padded edge counts are multiples of this
 SKIN = 1.0  # neighbour list is built to cutoff + SKIN and reused until an atom moves SKIN / 2
 
 
@@ -122,11 +122,11 @@ class UMACalculator(Calculator):
             self.key = key
         i, j, S_ = self._neighbors(a)
         # mx.compile retraces for every new edge count, so pad (src == dst, zero offset: ignored by
-        # the model). Keep the current size while it fits with <= ~10 % waste; otherwise take ~5 %
-        # headroom, so a relaxing cell or a moving molecule rarely triggers a retrace.
+        # the model). Keep the current size while it fits with <= ~5 % waste; otherwise take ~1 %
+        # headroom (ADR 0003: relaxations retrace more often but waste less, single points gain).
         E = len(i)
-        if not E < self.esize <= 1.1 * E + PAD:
-            self.esize = (int(1.05 * E) // PAD + 1) * PAD
+        if not E < self.esize <= 1.05 * E + PAD:
+            self.esize = (int(1.01 * E) // PAD + 1) * PAD
         pad = self.esize - E
         src, dst = (
             np.concatenate([v, np.zeros(pad, int)]).astype(np.int32) for v in (j, i)
