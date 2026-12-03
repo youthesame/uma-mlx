@@ -1,6 +1,3 @@
-"""Official fairchem reference (dev dependency) for tests/ and bench/: the checkpoint the MLX
-weights were converted from, with the random Wigner gamma set to 0 as in the MLX port."""
-
 import functools
 
 import fairchem.core.models.uma.escn_md as M

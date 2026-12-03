@@ -1,14 +1,3 @@
-"""Molecular crystals (task omc): optimizer comparison with cell relaxation, official fairchem (CPU)
-vs MLX (GPU). Structures: COD 7238223 (benzene, Pbca, 150 K) and COD 2012158 (pentacene, P-1, 90 K).
-
-Usage: uv run -- python cryst_opt.py [mlx|official|both] [crystal ...]
-Each optimizer relaxes positions + cell (FrechetCellFilter) to fmax = 0.01 eV/A. The filter's cell
-forces are virial / exp_cell_factor; ASE's default factor (number of atoms) lets ~150 MPa of stress
-count as converged here and the final volume then depends on the optimizer, so the factor is 1
-(residual stress ~2 MPa). "BFGS+sym" adds FixSymmetry. ASE's PreconLBFGS (Exp) is left out: with
-this filter its preconditioner set-up ran past 50 GB of memory before the second force call.
-"""
-
 import sys
 import time
 import warnings

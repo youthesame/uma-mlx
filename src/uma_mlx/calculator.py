@@ -1,8 +1,3 @@
-"""ASE calculator running UMA on MLX. Loads a converted checkpoint (convert.py); the expert
-weights live on the GPU and are mixed there per composition/charge/spin, and every force call is
-pure MLX (no torch / fairchem at run time).
-"""
-
 import mlx.core as mx
 import numpy as np
 from ase.calculators.calculator import Calculator, all_changes
@@ -16,9 +11,6 @@ SKIN = 1.0  # neighbour list is built to cutoff + SKIN and reused until an atom 
 
 
 class UMACalculator(Calculator):
-    """UMACalculator("uma-s-1p2p1", task_name="omol"). model: a name set up with
-    `uma-mlx setup` or a .safetensors path. Charge / spin are read from atoms.info."""
-
     implemented_properties = ["energy", "free_energy", "forces", "stress"]
 
     def __init__(self, model="uma-s-1p2p1", task_name="omol", **kw):
@@ -39,8 +31,6 @@ class UMACalculator(Calculator):
         self.key, self.nl, self.esize = None, None, 0
 
     def _merge(self, Z, q, s):
-        """Same as fairchem's merge_MOLE_model: weight = sum_e coeff[e] * weights[e]; the head
-        experts are per dataset (one-hot)."""
         coef = mole_coefficients(self.base, Z, q, s, self.task, self.include_self)
         self.S = S = dict(self.base)
         for k in [k for k in S if k.endswith(".weights")]:
@@ -61,10 +51,6 @@ class UMACalculator(Calculator):
         )
 
     def _neighbors(self, a):
-        """Pairs within the cutoff, filtered from a cached cutoff + SKIN list. Exact: the list is
-        rebuilt once a pair outside cutoff + SKIN could have come within the cutoff. With the cell
-        change as an affine map M (cell = cell_ref @ M) and d the atom displacements beyond it,
-        |v| >= |v_ref| (1 - |M - I|) - 2 max|d| (for a fixed cell: rebuild when max|d| > SKIN / 2)."""
         pos, cell, nl = a.positions, np.array(a.cell), self.nl
         if nl is None or not self._reusable(nl, pos, cell, a.pbc):
             nl = self.nl = (
@@ -94,7 +80,6 @@ class UMACalculator(Calculator):
         ) - 2 * d >= self.cutoff
 
     def check_state(self, atoms, tol=1e-15):
-        """ASE ignores atoms.info, where charge / spin live."""
         q = lambda a: (a.info.get("charge"), a.info.get("spin"))
         changed = super().check_state(atoms, tol)
         return (

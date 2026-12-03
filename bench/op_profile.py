@@ -1,9 +1,3 @@
-"""Fine-grained cost of the pieces of one E+F call (forward + VJP w.r.t. every input that depends
-on positions), each compiled and timed in isolation at the real shapes of a molecule.
-
-Usage: uv run -- python op_profile.py [molecule]
-"""
-
 import sys
 import time
 
@@ -44,7 +38,6 @@ def tmin(f, n=20):
 
 
 def piece(label, fn, *args):
-    """fn(*args) -> array; time fwd only and fwd + VJP w.r.t. all args (random cotangent)."""
     out = fn(*args)
     ct = [rn(*o.shape) for o in out] if isinstance(out, list) else rn(*out.shape)
     fwd = mx.compile(fn)

@@ -1,8 +1,3 @@
-"""Wall time of MLX + optimizer on the test molecules, split into calculator time and the rest.
-
-Usage: uv run -- python opt_time.py [optimizer]   (optimizer: sella | ...; see OPTS)
-"""
-
 import sys
 import time
 

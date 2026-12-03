@@ -1,5 +1,3 @@
-"""uma-mlx command line: usage errors, messages for first-time users, and a real run."""
-
 import json
 
 import pytest
@@ -61,8 +59,6 @@ def test_same_output_name_is_rejected(tmp_path, capsys):
 
 
 def test_outputs_are_writable(tmp_path):
-    """Read-only formats (OUTCAR) and writers needing extra arguments (QE input) fall back to
-    extxyz, and the result can be written and read back."""
     from ase.io import read
 
     from uma_mlx.cli import _output

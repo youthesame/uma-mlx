@@ -1,10 +1,3 @@
-"""MLX re-implementation of the fairchem eSCN-MD (UMA) backbone + EFS head, with MOLE routing.
-
-Scope: lmax == mmax == 2 (hard-coded in edge_messages / kernels), rms_norm_sh, gate activation,
-spectral FF, rand_emb charge/spin, dataset embedding, quaternion Wigner, "general" backend.
-Weights come from a converted checkpoint (convert.py); experts are mixed by the calculator.
-"""
-
 import mlx.core as mx
 import numpy as np
 
@@ -12,8 +5,6 @@ from .kernels import edge_ops, so2_gate
 
 
 def complex_weight(W):
-    """SO(2) m>0 weight [2h, n] -> one GEMM [x_+, x_-] @ [[Wa, Wb], [-Wb, Wa]] that yields
-    [x_+ Wa - x_- Wb, x_- Wa + x_+ Wb] (fairchem: real/imag halves recombined after the GEMM)."""
     h = W.shape[0] // 2
     Wa, Wb = W[:h].T, W[h:].T
     return mx.concatenate(
@@ -106,8 +97,6 @@ def wigner_l012(q, C_l2):
 
 
 def edge_messages(S, p, x, x_edge, wig, wie, ops):
-    """Edgewise block: gather + rotate (Metal), SO(2) conv 1, gate, SO(2) conv 2, rotate back +
-    scatter (Metal). Messages stay as the m-blocks m0 [E, 3*ch], m+-1 [E, 4*ch], m+-2 [E, 2*ch]."""
     gather_rotate, rotate_scatter, _ = ops
     p1, p2 = p + ".edge_wise.so2_conv_1", p + ".edge_wise.so2_conv_2"
     m0, m1, m2 = gather_rotate(x, wig, radial_mlp(S, p1 + ".rad_func", x_edge))
@@ -125,7 +114,6 @@ def edge_messages(S, p, x, x_edge, wig, wie, ops):
 
 
 def csd_embedding(S, charge, spin, dataset):
-    """Charge / spin / dataset embedding [1, C]."""
     chg = S["bb.charge_embedding.rand_emb.weight"][charge + 100]
     spn = S["bb.spin_embedding.rand_emb.weight"][spin]
     ds = S[f"bb.dataset_embedding.dataset_emb_dict.{dataset}.weight"]
@@ -135,9 +123,6 @@ def csd_embedding(S, charge, spin, dataset):
 
 
 def mole_coefficients(S, Z, charge, spin, dataset, include_self=False):
-    """Expert mixing coefficients [experts] (fairchem set_MOLE_coefficients, one system):
-    routing MLP on [mean composition embedding, csd embedding], softmax + 0.005.
-    include_self: UMA-S-1.2 also averages in a zero row (its composition-mean bug)."""
     comp = S["bb.composition_embedding.weight"][mx.array(Z)].sum(0) / (
         len(Z) + include_self
     )
@@ -213,13 +198,11 @@ def energy_fn(S, cfg, pos, cell, Z, src, dst, offsets, charge, spin, dataset):
 
 
 def postprocess(E, F, refs, Z):
-    """Raw model output -> physical units: normalizer (rmsd, mean) and element references."""
     rmsd, mean, elem = refs
     return E * rmsd + mean + float(np.asarray(elem)[np.asarray(Z)].sum()), F * rmsd
 
 
 def efs(S, cfg, pos, cell, *graph):
-    """Energy, forces, stress (same virial formula as fairchem outputs.compute_forces_and_stress)."""
     f = lambda p, c: energy_fn(S, cfg, p, c, *graph)
     E, (gp, gc) = mx.value_and_grad(f, argnums=(0, 1))(pos, cell)
     pv = (gp[:, :, None] * pos[:, None, :]).sum(0)

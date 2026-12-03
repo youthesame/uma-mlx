@@ -1,7 +1,3 @@
-"""Command line interface: uma-mlx setup | info | relax. Results go to stdout (one line or one
-JSON object per structure), progress and errors to stderr.
-"""
-
 import argparse
 import json
 import sys
@@ -216,10 +212,6 @@ def info(a):
 
 
 def _output(f, atoms, out_dir):
-    """(path, format) for the result: STEM_relaxed.EXT next to the input or in out_dir, keeping
-    a compression suffix (water.xyz.gz -> water_relaxed.xyz.gz). A trial write of the input
-    decides whether that format works; if not (OUTCAR, vasprun.xml, or writers that need extra
-    arguments like Quantum ESPRESSO input), the result goes to STEM_relaxed.extxyz."""
     from ase.io import write
     from ase.io.formats import filetype
 

@@ -16,8 +16,6 @@ META = {
 
 @pytest.fixture(scope="session")
 def fake_model(tmp_path_factory):
-    """fake_model(**cfg) -> a converted-model file with metadata and no weights: enough for
-    UMACalculator.__init__, not for a force call."""
 
     def make(**cfg):
         meta = dict(META, cfg=dict(CFG, **cfg))

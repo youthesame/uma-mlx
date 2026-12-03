@@ -1,5 +1,3 @@
-"""relax(): optimizer choice and settings by periodicity, without running a model."""
-
 import importlib
 
 import pytest

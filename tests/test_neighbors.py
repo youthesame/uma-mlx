@@ -1,6 +1,3 @@
-"""The calculator's cached cutoff + SKIN neighbour list, filtered to the cutoff, equals a fresh
-list along any sequence of geometries (strain, displacements, periodicity changes)."""
-
 import numpy as np
 import pytest
 from ase import Atoms
@@ -15,7 +12,6 @@ from uma_mlx.calculator import SKIN
 
 
 def pairs(a, i, j, S):
-    """Sorted (i, j, S), leaving out pairs within rounding of the cutoff."""
     d = np.linalg.norm(a.positions[j] - a.positions[i] + S @ a.cell.array, axis=1)
     keep = np.abs(d - CUTOFF) > 1e-9
     return sorted(
@@ -29,7 +25,6 @@ def pairs(a, i, j, S):
 
 
 def check(calc, a):
-    """Compare with a fresh list; True if the cached list was rebuilt."""
     nl = calc.nl
     assert pairs(a, *calc._neighbors(a)) == pairs(a, *neighbor_list("ijS", a, CUTOFF))
     return calc.nl is not nl

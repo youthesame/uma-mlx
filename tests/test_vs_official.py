@@ -1,6 +1,3 @@
-"""MLX calculator vs the official fairchem implementation (needs fairchem and a converted model):
-energies, forces and stress across tasks, charge/spin and periodicity."""
-
 import functools
 
 import numpy as np

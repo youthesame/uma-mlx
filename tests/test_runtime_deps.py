@@ -1,7 +1,3 @@
-"""Run time needs neither torch nor fairchem: only `uma-mlx setup` (convert.py) imports them.
-They are made unimportable rather than checked in sys.modules, because Sella imports torch
-whenever it is installed (for CUDA, optional)."""
-
 import subprocess
 import sys
 

@@ -1,6 +1,3 @@
-"""The Metal kernels and their VJPs against dense MLX references. The Wigner layout is derived
-here from the (l, m) orderings, independently of kernels.PAIRS / TO_M / KROW."""
-
 import mlx.core as mx
 import numpy as np
 import pytest
@@ -25,7 +22,6 @@ C, N, E = 128, 3, 40  # few atoms: many edges scatter onto the same atom
 
 
 def dense_wigner(w):
-    """[E, 35] -> [E, 9, 9]: row-major l = 0, 1, 2 blocks of D, rows permuted to m order."""
     D = mx.zeros((w.shape[0], 9, 9))
     for s, n, o in BLOCKS:
         D[:, s : s + n, s : s + n] = w[:, o : o + n * n].reshape(-1, n, n)

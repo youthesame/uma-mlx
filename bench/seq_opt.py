@@ -1,8 +1,3 @@
-"""Warm process, molecules in turn (new composition each time): wall time incl. merge + compile.
-
-Usage: uv run -- python seq_opt.py
-"""
-
 import time
 
 from mols import SMILES, from_smiles

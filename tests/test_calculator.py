@@ -1,6 +1,3 @@
-"""UMACalculator without weights: load-time checks and the per-call caches (expert mix, padded
-edge count)."""
-
 from unittest import mock
 
 import mlx.core as mx
@@ -25,8 +22,6 @@ def test_unsupported_models_are_rejected(fake_model, cfg):
 @settings(max_examples=40, deadline=None)
 @given(st.data())
 def test_cache_transitions(fake_model, data):
-    """Experts are re-mixed exactly when composition, charge or spin change (not on reordering),
-    and the cache is cleared exactly when the padded edge count changes."""
     calc = UMACalculator(fake_model(), task_name="omat")
     merges = []
 

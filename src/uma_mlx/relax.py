@@ -1,6 +1,3 @@
-"""Structure relaxation with the settings that worked best in the benchmarks (bench/README.md):
-molecules with Sella in internal coordinates, crystals with LBFGS + FrechetCellFilter."""
-
 import warnings
 
 from ase.filters import FrechetCellFilter
@@ -16,11 +13,6 @@ def relax(
     logfile=None,
     trajectory=None,
 ):
-    """Relax atoms in place (atoms.calc must be set); returns the optimizer (.nsteps, .converged()).
-    Fully periodic: LBFGS, with the cell too unless cell=False (exp_cell_factor=1, otherwise ~0.1 GPa
-    of stress is left at fmax=0.01), keeping the space group if symmetry=True (needs spglib).
-    maxstep=0.05 also caps the cell strain per step.
-    Non-periodic: Sella (internal coordinates). Partly periodic (slabs): LBFGS on the positions."""
     if not atoms.pbc.any():
         from sella import Sella
 

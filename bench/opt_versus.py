@@ -1,10 +1,3 @@
-"""Same optimizer, two calculators: official fairchem (CPU) vs MLX (GPU) for organic molecules.
-
-Usage: uv run -- python opt_versus.py [molecule ...]
-Prints wall time (energy evaluation before the run excluded: MOLE merge / warm-up), force calls,
-ms per call, speedup and the final-structure agreement between the two calculators.
-"""
-
 import sys
 import time
 

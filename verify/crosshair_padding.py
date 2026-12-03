@@ -1,8 +1,3 @@
-"""Contracts of padded_edge_size, checked symbolically by CrossHair (leading asserts are
-preconditions) and by tests/test_padding.py:
-uv run crosshair check --analysis_kind=asserts --per_condition_timeout=20 verify/crosshair_padding.py
-"""
-
 from uma_mlx.padding import PAD, padded_edge_size
 
 

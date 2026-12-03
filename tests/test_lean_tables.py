@@ -1,6 +1,3 @@
-"""The index tables in kernels.py equal those derived and proved in verify/lean/WignerTables.lean
-(Lean 4 from flake.nix: nix shell . -c uv run pytest tests/test_lean_tables.py)."""
-
 import json
 import shutil
 import subprocess

@@ -1,8 +1,3 @@
-"""fairchem UMA checkpoint -> one safetensors file (all weights, unmerged experts, metadata).
-
-Needs fairchem + torch, once per checkpoint; everything else in uma_mlx runs on MLX alone.
-"""
-
 import json
 import os
 from pathlib import Path
@@ -15,7 +10,6 @@ CACHE = Path(os.environ.get("UMA_MLX_CACHE", Path.home() / ".cache" / "uma-mlx")
 
 
 def weights_path(model):
-    """A .safetensors path as is, otherwise the converted file for a model name."""
     return (
         Path(model)
         if str(model).endswith(".safetensors")
@@ -24,9 +18,6 @@ def weights_path(model):
 
 
 def check_cfg(cfg):
-    """The Metal kernels hard-code lmax = 2 (35 Wigner entries), run one threadgroup of C or 2 C
-    threads (at most 1024) per edge, reduce over whole 32-wide simdgroups and need a thread for
-    each of the 35 Wigner-gradient entries."""
     if cfg["lmax"] != 2 or not 35 <= cfg["C"] <= 512 or cfg["C"] % 32:
         raise ValueError(
             f"lmax={cfg['lmax']}, C={cfg['C']}: the kernels need lmax = 2 and C a multiple of "
@@ -35,7 +26,6 @@ def check_cfg(cfg):
 
 
 def convert(model="uma-s-1p2p1", out=None):
-    """model: a fairchem checkpoint (.pt) or a fairchem model name (downloaded by fairchem)."""
     from fairchem.core.calculate.pretrained_mlip import (
         pretrained_checkpoint_path_from_name,
     )
@@ -104,7 +94,6 @@ def convert(model="uma-s-1p2p1", out=None):
 
 
 def read_meta(model):
-    """Metadata of a converted file without loading the weights (safetensors header)."""
     with open(weights_path(model), "rb") as f:
         n = int.from_bytes(f.read(8), "little")
         return json.loads(json.loads(f.read(n))["__metadata__"]["uma_mlx"])
