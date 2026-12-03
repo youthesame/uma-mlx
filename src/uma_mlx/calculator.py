@@ -127,6 +127,7 @@ class UMACalculator(Calculator):
         E = len(i)
         if not E < self.esize <= 1.05 * E + PAD:
             self.esize = (int(1.01 * E) // PAD + 1) * PAD
+            mx.clear_cache()  # drop buffers sized for the old edge count (ADR 0003)
         pad = self.esize - E
         src, dst = (
             np.concatenate([v, np.zeros(pad, int)]).astype(np.int32) for v in (j, i)
