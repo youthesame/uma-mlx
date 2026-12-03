@@ -56,7 +56,7 @@ MD などには、この計算機を ASE でそのまま使えます。計算機
 
 ## 検証
 
-uma-mlx を、CPU で fp32 の計算をする公式の fairchem 実装と比べました。fairchem は各辺のまわりの回転角を呼び出しのたびに乱数で決めるので、公式実装自身の結果も呼び出しごとに 1e-6 eV ほど変わります。比較では、両方の実装でこの角度を 0 に固定しました。下の 1 点計算の比較は、`uv run pytest` が commit のたびに実行します。
+uma-mlx を、CPU で fp32 の計算をする公式の fairchem 実装と比べました。fairchem は各辺のまわりの回転角を呼び出しのたびに乱数で決めるので、公式実装自身の結果も呼び出しごとに 1e-6 eV ほど変わります。比較では、両方の実装でこの角度を 0 に固定しました。下の 1 点計算の比較は、`uv run pytest` で再現できます（`tests/test_vs_official.py`）。
 
 エネルギーと力の 1 点計算:
 
@@ -104,15 +104,20 @@ M4 Pro、メモリ 64 GB で計測しました。どちらの列も同じ最適�
 | `src/uma_mlx/kernels.py` | Metal カーネル |
 | `src/uma_mlx/calculator.py` | ASE calculator |
 | `src/uma_mlx/relax.py` | 構造最適化の設定 |
+| `src/uma_mlx/padding.py` | 辺の数のパディング |
 | `src/uma_mlx/convert.py` | チェックポイントの変換 |
 | `src/uma_mlx/cli.py` | コマンドライン |
 | `tests/test_vs_official.py` | 公式実装との一致の確認 |
-| `tests/test_cli.py` | コマンドラインのテスト |
-| `bench/` | 速度のベンチマーク。`official.py` が比較用に公式実装の計算機を作る |
+| `tests/test_kernels.py` | Metal カーネルとその VJP を、密な MLX の参照実装と比べるテスト |
+| `bench/` | ベンチマーク。`official.py` が比較用に公式実装の計算機を作る |
+| [bench/README.md](bench/README.md) | 既定値の根拠になった測定と、試して不採用にした高速化 |
+| `verify/` | 辺のパディングの CrossHair 契約と、カーネルの添字表の Lean 4 による証明 |
 | `third_party/` | fairchem の clone。git では管理しない |
-| [docs/adr/](docs/adr/) | 設計判断の記録。試して不採用にした高速化も含む |
 
-テストは `uv run pytest` で実行でき、約 20 秒かかります。commit のたびに、pre-commit が ruff、ty、pytest を実行します。
+- `uv run pytest` はすべてのテストを約 20 秒で実行します（`lean` が PATH に無い場合、Lean 検証はスキップされます）。Apple Silicon の GPU と、変換済みのモデル（`uma-mlx setup`）が必要です。
+- `uv run pytest -m "not official"` はモデル不要のテスト（Metal カーネルの VJP 検証を含む）を数秒で実行します。commit のたびに pre-commit が ty・ruff とあわせて実行します。
+- `uv run crosshair check --analysis_kind=asserts verify/crosshair_padding.py` は、辺のパディングの契約をすべての非負整数について証明します。
+- `nix shell . -c uv run pytest tests/test_lean_tables.py` は、`verify/lean/` の Lean 4 の証明を検査し、`kernels.py` の表が証明した表と一致することを確かめます。Lean のバージョンは `flake.nix` で固定しています。
 
 ## License
 

@@ -230,7 +230,7 @@ def _output(f, atoms, out_dir):
         fmt = filetype(str(out), read=False)
         with tempfile.TemporaryDirectory() as d:
             write(Path(d) / out.name, atoms, format=fmt)
-    except Exception:  # noqa: BLE001 (any writer failure means: use extxyz)
+    except Exception:  # any writer failure means: use extxyz
         return out.with_name(f"{base.stem}_relaxed.extxyz"), "extxyz"
     return out, fmt
 
@@ -251,7 +251,7 @@ def relax_cmd(a):
             with warnings.catch_warnings():  # ASE's CIF setting notes are noise here
                 warnings.simplefilter("ignore", UserWarning)
                 atoms = read(f)
-        except Exception as e:  # noqa: BLE001 (ASE raises many types for unreadable files)
+        except Exception as e:  # ASE raises many types for unreadable files
             raise ValueError(f"{f}: cannot read as a structure ({e})") from None
         assert isinstance(atoms, Atoms)
         if atoms.pbc.any() and not a.task:

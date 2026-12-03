@@ -20,16 +20,19 @@ symmetry = ["spglib>=2.8.0"]  # relax(..., symmetry=True) / uma-mlx opt --symmet
 uma-mlx = "uma_mlx.cli:main"
 
 [dependency-groups]
-# fairchem is needed only to convert a checkpoint once (uma-mlx convert) and for the
+# fairchem is needed only to convert a checkpoint once (uma-mlx setup) and for the
 # comparisons against the official implementation in tests/ and bench/
 dev = [
+    "crosshair-tool>=0.0.115",
     "fairchem-core",
+    "hypothesis>=6.170",
     "pre-commit>=4.6.0",
-    "pytest>=8",
+    "pytest>=9.0",
+    "pytest-xdist>=3.8",
     "rdkit>=2026.9.1",
     "ruff>=0.17",
     "spglib>=2.8.0",
-    "ty>=0.0.97",
+    "ty>=1.0.0",
 ]
 
 [tool.uv.sources]
@@ -41,7 +44,27 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["bench"]  # official.py (fairchem reference) and mols.py
+pythonpath = ["bench", "verify"]  # official.py, mols.py; the CrossHair contracts
+markers = [
+    "gpu: runs the Metal kernels (Apple Silicon)",
+    "official: needs the converted weights (uma-mlx setup); test_vs_official.py also fairchem",
+]
 
 [tool.ruff.format]
 quote-style = "double"
+
+[tool.ty.environment]
+extra-paths = ["bench", "verify"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "SIM", "TID", "ERA", "RUF100"]
+# the formatter wraps code; short lambdas on purpose; l is the angular momentum
+ignore = ["E501", "E731", "E741"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"torch".msg = "torch is only for the one-off conversion (convert.py) and tests/bench comparisons"
+"fairchem".msg = "fairchem is only for the one-off conversion (convert.py) and tests/bench comparisons"
+
+[tool.ruff.lint.per-file-ignores]
+"src/uma_mlx/{convert,cli}.py" = ["TID251"]
+"{tests,bench}/**" = ["TID251"]

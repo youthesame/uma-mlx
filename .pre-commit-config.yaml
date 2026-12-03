@@ -1,27 +1,28 @@
 repos:
   - repo: local
     hooks:
+      # Runs before Ruff so Ruff can remove imports that ty fixes leave unused.
+      - id: ty-check
+        name: ty check
+        entry: uv run --frozen ty check --fix
+        language: system
+        pass_filenames: false
+
       - id: ruff-check
         name: ruff check
-        entry: uv run ruff check --fix
+        entry: uv run --frozen ruff check --fix
         language: system
         types_or: [python, pyi]
 
       - id: ruff-format
         name: ruff format
-        entry: uv run ruff format
+        entry: uv run --frozen ruff format
         language: system
         types_or: [python, pyi]
 
-      - id: ty-check
-        name: ty check
-        entry: uv run ty check src
-        language: system
-        pass_filenames: false
-
       - id: pytest
         name: pytest
-        entry: uv run pytest
+        entry: uv run --frozen pytest -m "not official"
         language: system
         pass_filenames: false
-        files: ^tests/
+        files: ^(src|tests|verify)/|pyproject\.toml$

@@ -18,10 +18,14 @@ from uma_mlx import UMACalculator
 FMAX = 0.01
 OPTS = {
     "BFGS": lambda a: BFGS(a, logfile=None),
-    "LBFGS": lambda a: LBFGS(a, logfile=None),
+    "LBFGS": lambda a: LBFGS(a, logfile=None),  # ty: ignore[invalid-argument-type]
     "FIRE": lambda a: FIRE(a, logfile=None),
     "Sella": lambda a: Sella(
-        a, internal=True, order=0, logfile=None, exact_geodesic=False
+        a,
+        internal=True,
+        order=0,
+        logfile=None,  # ty: ignore[invalid-argument-type]
+        exact_geodesic=False,
     ),
 }
 calcs = {"official": official("omol"), "mlx": UMACalculator(task_name="omol")}

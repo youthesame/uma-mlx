@@ -13,7 +13,9 @@ wig maps l-ordered coefficients (j) to m-ordered ones (i): a permutation (mappin
 the block-diagonal Wigner matrix D, so it is stored as the 35 nonzero entries [E, 35] of D's
 l = 0, 1, 2 blocks (row-major, PAIRS gives their (i, j)). The loops are generated fully unrolled.
 Index arrays are int32 and closed over (no gradient). Channels map to threads, one threadgroup per
-edge, so the Wigner-gradient reduction over channels stays in threadgroup memory.
+edge, so the Wigner-gradient reduction over channels stays in threadgroup memory. The VJP kernels
+have no derivatives of their own (no autodiff Hessians), and the atomic adds make runs differ
+within fp32 rounding.
 """
 
 import mlx.core as mx
@@ -21,17 +23,17 @@ import mlx.core as mx
 # l-ordered index of each m-ordered coefficient (mappingReduced.to_m)
 TO_M = [0, 2, 6, 3, 7, 1, 5, 8, 4]
 L_M = [0, 1, 2, 1, 2, 1, 2, 2, 2]  # l of each m-ordered coefficient
+# wig[e, i, j] = w[e, k] for (i, j) = PAIRS[k]
 PAIRS = [
     (TO_M.index(s + r), s + j)
     for s, n in ((0, 1), (1, 3), (4, 5))
     for r in range(n)
     for j in range(n)
-]  # wig[e, i, j] = w[e, k] for (i, j) = PAIRS[k]
+]
 KROW = [0, 1, 2, 3, 4, 3, 4, 5, 5]
 NP = len(PAIRS)
-P0 = [
-    k for k, (i, _) in enumerate(PAIRS) if i < 3
-]  # the pairs acting on the m0 rows (9)
+# the pairs acting on the m0 rows (9)
+P0 = [k for k, (i, _) in enumerate(PAIRS) if i < 3]
 
 _LOAD9 = """
     float {v}[9];

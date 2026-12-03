@@ -23,6 +23,17 @@ def weights_path(model):
     )
 
 
+def check_cfg(cfg):
+    """The Metal kernels hard-code lmax = 2 (35 Wigner entries), run one threadgroup of C or 2 C
+    threads (at most 1024) per edge, reduce over whole 32-wide simdgroups and need a thread for
+    each of the 35 Wigner-gradient entries."""
+    if cfg["lmax"] != 2 or not 35 <= cfg["C"] <= 512 or cfg["C"] % 32:
+        raise ValueError(
+            f"lmax={cfg['lmax']}, C={cfg['C']}: the kernels need lmax = 2 and C a multiple of "
+            "32 in [64, 512] (UMA-S)"
+        )
+
+
 def convert(model="uma-s-1p2p1", out=None):
     """model: a fairchem checkpoint (.pt) or a fairchem model name (downloaded by fairchem)."""
     from fairchem.core.calculate.pretrained_mlip import (
@@ -48,14 +59,21 @@ def convert(model="uma-s-1p2p1", out=None):
         ),
     )
     hydra = hydra.module.eval()
-    hydra.setup_tasks(
-        ck.tasks_config
-    )  # normalizers + element references, as fairchem's predictor
+    # normalizers + element references, as fairchem's predictor
+    hydra.setup_tasks(ck.tasks_config)
     bb, wrap = hydra.backbone, hydra.output_heads["energyandforcehead"]
-    if (bb.lmax, bb.mmax) != (2, 2):
+    cfg = {
+        "C": bb.sphere_channels,
+        "lmax": bb.lmax,
+        "num_layers": bb.num_layers,
+        "charge_ch": (bb.charge_channel_start, bb.charge_channel_end),
+        "spin_ch": (bb.spin_channel_start, bb.spin_channel_end),
+    }
+    if bb.mmax != 2:
         raise ValueError(
-            f"{model}: lmax={bb.lmax}, mmax={bb.mmax}; only UMA-S (lmax = mmax = 2) is ported"
+            f"{model}: mmax={bb.mmax}; only UMA-S (lmax = mmax = 2) is ported"
         )
+    check_cfg(cfg)
     S = {}
     for prefix, mod in (("bb.", bb), ("head.", wrap.head)):
         for k, v in list(mod.named_parameters()) + list(mod.named_buffers()):
@@ -77,14 +95,7 @@ def convert(model="uma-s-1p2p1", out=None):
         "tasks": tasks,
         "source": str(ckpt),
         "comp_include_self": bb.model_id == "UMA-S-1.2",  # see model.mole_coefficients
-        "cfg": {
-            "C": bb.sphere_channels,
-            "H": bb.hidden_channels,
-            "lmax": bb.lmax,
-            "num_layers": bb.num_layers,
-            "charge_ch": (bb.charge_channel_start, bb.charge_channel_end),
-            "spin_ch": (bb.spin_channel_start, bb.spin_channel_end),
-        },
+        "cfg": cfg,
     }
     out = Path(out) if out else weights_path(Path(str(model)).stem)
     out.parent.mkdir(parents=True, exist_ok=True)

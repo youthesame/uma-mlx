@@ -2,6 +2,7 @@
 
 import json
 
+import pytest
 from ase.build import bulk, molecule
 from ase.io import write
 
@@ -32,6 +33,7 @@ def test_periodic_needs_task(tmp_path, capsys):
     assert "--task" in capsys.readouterr().err
 
 
+@pytest.mark.official
 def test_relax_json(tmp_path, capsys):
     f = tmp_path / "w.xyz"
     a = molecule("H2O")

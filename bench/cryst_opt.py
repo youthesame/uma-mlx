@@ -14,6 +14,7 @@ import time
 import warnings
 
 import numpy as np
+from ase import Atoms
 from ase.constraints import FixSymmetry
 from ase.filters import FrechetCellFilter
 from ase.io import read
@@ -33,7 +34,7 @@ CRYST = {
 }
 OPTS = {
     "BFGS": lambda f: BFGS(f, logfile=None),
-    "LBFGS": lambda f: LBFGS(f, logfile=None),
+    "LBFGS": lambda f: LBFGS(f, logfile=None),  # ty: ignore[invalid-argument-type]
     "FIRE": lambda f: FIRE(f, logfile=None),
     "BFGS+sym": lambda f: BFGS(f, logfile=None),
 }
@@ -54,6 +55,7 @@ for k, c in calcs.items():
 
 for name in sys.argv[2:] or list(CRYST):
     a0 = read(CRYST[name])
+    assert isinstance(a0, Atoms)
     nm = len(a0) // {"benzene": 12, "pentacene": 36}[name]  # molecules per cell
     for o, mk in OPTS.items():
         for k, c in calcs.items():

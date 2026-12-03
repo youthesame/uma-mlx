@@ -105,7 +105,7 @@ def wigner_l012(q, C_l2):
     return mx.concatenate([mx.ones((E, 1)), R.reshape(E, 9), D2.reshape(E, 25)], 1)
 
 
-def edge_messages(S, p, C, x, x_edge, wig, wie, ops):
+def edge_messages(S, p, x, x_edge, wig, wie, ops):
     """Edgewise block: gather + rotate (Metal), SO(2) conv 1, gate, SO(2) conv 2, rotate back +
     scatter (Metal). Messages stay as the m-blocks m0 [E, 3*ch], m+-1 [E, 4*ch], m+-2 [E, 2*ch]."""
     gather_rotate, rotate_scatter, _ = ops
@@ -122,29 +122,6 @@ def edge_messages(S, p, C, x, x_edge, wig, wie, ops):
         o2 @ S[p2 + ".so2_m_conv.1.fc.wc"],
         wie,
     )
-
-
-def edgewise_chunked(S, p, cfg, x, x_edge, wig, wie, src, dst):
-    """Edge messages, optionally in edge chunks with recomputation (like fairchem's
-    activation checkpointing). Position-dependent inputs are passed explicitly so that
-    mx.checkpoint differentiates through them."""
-    C, N = cfg["C"], x.shape[0]
-
-    def make_chunk(src, dst):  # integer indices are closed over (no VJP w.r.t. indices)
-        ops = edge_ops(src.astype(mx.int32), dst.astype(mx.int32), N, C)
-        return lambda x, x_edge, wig, wie: edge_messages(
-            S, p, C, x, x_edge, wig, wie, ops
-        )
-
-    n = cfg.get("chunk")
-    if not n:
-        return make_chunk(src, dst)(x, x_edge, wig, wie)
-    out = 0
-    for s in range(0, src.shape[0], n):
-        sl = slice(s, s + n)
-        f = mx.checkpoint(make_chunk(src[sl], dst[sl]))
-        out = out + f(x, x_edge[sl], wig[sl], wie[sl])
-    return out
 
 
 def csd_embedding(S, charge, spin, dataset):
@@ -175,7 +152,7 @@ def energy_fn(S, cfg, pos, cell, Z, src, dst, offsets, charge, spin, dataset):
     N = pos.shape[0]
     b = "bb."
     csd = csd_embedding(S, charge, spin, dataset)
-    # geometry (differentiable w.r.t. pos and cell)
+    ops = edge_ops(src.astype(mx.int32), dst.astype(mx.int32), N, C)
     vec = pos[src] - pos[dst] + offsets @ cell
     # padding edges (src == dst, zero offset; also the dummy edge of an isolated system, as in
     # fairchem) are placed beyond the cutoff: envelope 0, no contribution, no gradient
@@ -184,10 +161,8 @@ def energy_fn(S, cfg, pos, cell, Z, src, dst, offsets, charge, spin, dataset):
     dist = mx.linalg.norm(vec, axis=-1)
     q = quat_edge_to_y(vec / dist[:, None])  # gamma = 0 (reference is patched to match)
     wig = wigner_l012(q, S[b + "wigner_data.custom_kernels.C_l2"])
-    # node init
     x0 = S[b + "sphere_embedding.weight"][Z] + csd
     x = mx.concatenate([x0[:, None], mx.zeros((N, (L + 1) ** 2 - 1, C))], 1)
-    # edge features
     d = dist / cutoff
     p_ = 5.0
     env = 1 + d**p_ * (
@@ -208,14 +183,13 @@ def energy_fn(S, cfg, pos, cell, Z, src, dst, offsets, charge, spin, dataset):
     wie = wig * env[:, None]  # rotation back, with the envelope
     # edge degree embedding: the radial weights rotated back as m = 0 messages
     rad = radial_mlp(S, b + "edge_degree_embedding.rad_func", x_edge) / 5.0
-    x = x + edge_ops(src.astype(mx.int32), dst.astype(mx.int32), N, C)[2](rad, wie)
-    # message-passing blocks
+    x = x + ops[2](rad, wie)
     for i in range(nl):
         p = f"{b}blocks.{i}"
         res = x
         x = rms_norm_sh(S, p + ".norm_1", x)
         x = mx.concatenate([x[:, :1] + csd, x[:, 1:]], 1)
-        x = edgewise_chunked(S, p, cfg, x, x_edge, wig, wie, src, dst) + res
+        x = edge_messages(S, p, x, x_edge, wig, wie, ops) + res
         res = x
         x = rms_norm_sh(S, p + ".norm_2", x)
         a = p + ".atom_wise"
@@ -223,10 +197,8 @@ def energy_fn(S, cfg, pos, cell, Z, src, dst, offsets, charge, spin, dataset):
         y = so3_linear(S, a + ".so3_linear_1", x)
         y = gate(S, a + ".act", gs, y, L)
         x = so3_linear(S, a + ".so3_linear_2", y) + res
-        for key, target in (
-            ("charge_ch", charge),
-            ("spin_ch", spin - 1),
-        ):  # balance_channels
+        # balance_channels
+        for key, target in (("charge_ch", charge), ("spin_ch", spin - 1)):
             if cfg.get(key) and cfg[key][1] > cfg[key][0]:
                 s, e_ = cfg[key]
                 ch = x[:, 0, s:e_]

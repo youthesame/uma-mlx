@@ -114,7 +114,7 @@ def geo(q):
 piece("geometry + wigner (pos)", geo, pos)
 piece(
     "edge_messages total (x, xe, wig, wie)",
-    lambda *a: U.edge_messages(S, p, C, *a, ops),
+    lambda *a: U.edge_messages(S, p, *a, ops),
     x,
     xe,
     wig,

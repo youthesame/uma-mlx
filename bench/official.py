@@ -12,7 +12,7 @@ from uma_mlx.convert import read_meta
 
 MODEL = "uma-s-1p2p1"
 _orig = M.axis_angle_wigner_hybrid
-M.axis_angle_wigner_hybrid = lambda v, lmax, **kw: _orig(
+M.axis_angle_wigner_hybrid = lambda v, lmax, **kw: _orig(  # ty: ignore[invalid-assignment]
     v, lmax, gamma=torch.zeros(v.shape[0], dtype=v.dtype), **kw
 )
 

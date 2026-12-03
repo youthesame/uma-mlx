@@ -8,10 +8,10 @@ import numpy as np
 from ase.calculators.calculator import Calculator, all_changes
 from ase.neighborlist import neighbor_list
 
-from .convert import read_meta, weights_path
+from .convert import check_cfg, read_meta, weights_path
 from .model import complex_weight, efs, mole_coefficients, postprocess
+from .padding import padded_edge_size
 
-PAD = 32  # padded edge counts are multiples of this
 SKIN = 1.0  # neighbour list is built to cutoff + SKIN and reused until an atom moves SKIN / 2
 
 
@@ -19,7 +19,7 @@ class UMACalculator(Calculator):
     """UMACalculator("uma-s-1p2p1", task_name="omol"). model: a name set up with
     `uma-mlx setup` or a .safetensors path. Charge / spin are read from atoms.info."""
 
-    implemented_properties = ["energy", "free_energy", "forces", "stress"]  # noqa: RUF012 (ASE API)
+    implemented_properties = ["energy", "free_energy", "forces", "stress"]
 
     def __init__(self, model="uma-s-1p2p1", task_name="omol", **kw):
         super().__init__(**kw)
@@ -28,8 +28,9 @@ class UMACalculator(Calculator):
             raise FileNotFoundError(
                 f"{path} not found: run `uma-mlx setup {model}` once"
             )
-        self.base: dict[str, mx.array] = mx.load(str(path))  # ty: ignore[invalid-assignment]
         meta = read_meta(path)
+        check_cfg(meta["cfg"])
+        self.base: dict[str, mx.array] = mx.load(str(path))  # ty: ignore[invalid-assignment]
         t = meta["tasks"][task_name]
         self.refs = (t["rmsd"], t["mean"], np.array(t["elem"]))
         self.cfg = dict(meta["cfg"], cutoff=meta["cutoff"])
@@ -92,9 +93,8 @@ class UMACalculator(Calculator):
             1 - np.linalg.norm(M - np.eye(3), 2)
         ) - 2 * d >= self.cutoff
 
-    def check_state(
-        self, atoms, tol=1e-15
-    ):  # ASE ignores atoms.info; charge/spin live there
+    def check_state(self, atoms, tol=1e-15):
+        """ASE ignores atoms.info, where charge / spin live."""
         q = lambda a: (a.info.get("charge"), a.info.get("spin"))
         changed = super().check_state(atoms, tol)
         return (
@@ -112,22 +112,18 @@ class UMACalculator(Calculator):
             int(a.info.get("spin", 0 if self.task != "omol" else 1)),
         )
         Z = a.numbers
-        key = (
-            tuple(np.bincount(Z)),
-            q,
-            s,
-        )  # MOLE routing depends only on these (+ task)
+        # MOLE routing depends only on these (+ task)
+        key = (tuple(np.bincount(Z)), q, s)
         if key != self.key:
             self._merge(Z, q, s)
             self.key = key
         i, j, S_ = self._neighbors(a)
-        # mx.compile retraces for every new edge count, so pad (src == dst, zero offset: ignored by
-        # the model). Keep the current size while it fits with <= ~5 % waste; otherwise take ~1 %
-        # headroom (ADR 0003: relaxations retrace more often but waste less, single points gain).
         E = len(i)
-        if not E < self.esize <= 1.05 * E + PAD:
-            self.esize = (int(1.01 * E) // PAD + 1) * PAD
-            mx.clear_cache()  # drop buffers sized for the old edge count (ADR 0003)
+        size = padded_edge_size(E, self.esize)
+        if size != self.esize:
+            self.esize = size
+            # MLX reuses cached buffers only of about the same size: drop the old size's
+            mx.clear_cache()
         pad = self.esize - E
         src, dst = (
             np.concatenate([v, np.zeros(pad, int)]).astype(np.int32) for v in (j, i)
@@ -146,8 +142,7 @@ class UMACalculator(Calculator):
         mx.eval(E, F, St)
         E, F = postprocess(E.item(), np.array(F, np.float64), self.refs, Z)
         self.results = {"energy": E, "free_energy": E, "forces": F}
-        if (
-            a.pbc.all()
-        ):  # stress = virial / V of the raw model, scaled by the normalizer
+        if a.pbc.all():
+            # stress = virial / V of the raw model, scaled by the normalizer
             st = np.array(St, np.float64) * self.refs[0]
             self.results["stress"] = st.flat[[0, 4, 8, 5, 2, 1]]
