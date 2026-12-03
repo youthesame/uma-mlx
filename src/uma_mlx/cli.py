@@ -1,7 +1,3 @@
-"""Command line interface: uma-mlx setup | info | relax. Results go to stdout (one line or one
-JSON object per structure), progress and errors to stderr.
-"""
-
 import argparse
 import json
 import sys
@@ -216,10 +212,6 @@ def info(a):
 
 
 def _output(f, atoms, out_dir):
-    """(path, format) for the result: STEM_relaxed.EXT next to the input or in out_dir, keeping
-    a compression suffix (water.xyz.gz -> water_relaxed.xyz.gz). A trial write of the input
-    decides whether that format works; if not (OUTCAR, vasprun.xml, or writers that need extra
-    arguments like Quantum ESPRESSO input), the result goes to STEM_relaxed.extxyz."""
     from ase.io import write
     from ase.io.formats import filetype
 
@@ -230,7 +222,7 @@ def _output(f, atoms, out_dir):
         fmt = filetype(str(out), read=False)
         with tempfile.TemporaryDirectory() as d:
             write(Path(d) / out.name, atoms, format=fmt)
-    except Exception:  # noqa: BLE001 (any writer failure means: use extxyz)
+    except Exception:  # any writer failure means: use extxyz
         return out.with_name(f"{base.stem}_relaxed.extxyz"), "extxyz"
     return out, fmt
 
@@ -251,7 +243,7 @@ def relax_cmd(a):
             with warnings.catch_warnings():  # ASE's CIF setting notes are noise here
                 warnings.simplefilter("ignore", UserWarning)
                 atoms = read(f)
-        except Exception as e:  # noqa: BLE001 (ASE raises many types for unreadable files)
+        except Exception as e:  # ASE raises many types for unreadable files
             raise ValueError(f"{f}: cannot read as a structure ({e})") from None
         assert isinstance(atoms, Atoms)
         if atoms.pbc.any() and not a.task:

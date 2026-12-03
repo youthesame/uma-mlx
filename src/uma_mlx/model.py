@@ -1,10 +1,3 @@
-"""MLX re-implementation of the fairchem eSCN-MD (UMA) backbone + EFS head, with MOLE routing.
-
-Scope: lmax == mmax == 2 (hard-coded in edge_messages / kernels), rms_norm_sh, gate activation,
-spectral FF, rand_emb charge/spin, dataset embedding, quaternion Wigner, "general" backend.
-Weights come from a converted checkpoint (convert.py); experts are mixed by the calculator.
-"""
-
 import mlx.core as mx
 import numpy as np
 
@@ -12,8 +5,6 @@ from .kernels import edge_ops, so2_gate
 
 
 def complex_weight(W):
-    """SO(2) m>0 weight [2h, n] -> one GEMM [x_+, x_-] @ [[Wa, Wb], [-Wb, Wa]] that yields
-    [x_+ Wa - x_- Wb, x_- Wa + x_+ Wb] (fairchem: real/imag halves recombined after the GEMM)."""
     h = W.shape[0] // 2
     Wa, Wb = W[:h].T, W[h:].T
     return mx.concatenate(
@@ -105,9 +96,7 @@ def wigner_l012(q, C_l2):
     return mx.concatenate([mx.ones((E, 1)), R.reshape(E, 9), D2.reshape(E, 25)], 1)
 
 
-def edge_messages(S, p, C, x, x_edge, wig, wie, ops):
-    """Edgewise block: gather + rotate (Metal), SO(2) conv 1, gate, SO(2) conv 2, rotate back +
-    scatter (Metal). Messages stay as the m-blocks m0 [E, 3*ch], m+-1 [E, 4*ch], m+-2 [E, 2*ch]."""
+def edge_messages(S, p, x, x_edge, wig, wie, ops):
     gather_rotate, rotate_scatter, _ = ops
     p1, p2 = p + ".edge_wise.so2_conv_1", p + ".edge_wise.so2_conv_2"
     m0, m1, m2 = gather_rotate(x, wig, radial_mlp(S, p1 + ".rad_func", x_edge))
@@ -124,31 +113,7 @@ def edge_messages(S, p, C, x, x_edge, wig, wie, ops):
     )
 
 
-def edgewise_chunked(S, p, cfg, x, x_edge, wig, wie, src, dst):
-    """Edge messages, optionally in edge chunks with recomputation (like fairchem's
-    activation checkpointing). Position-dependent inputs are passed explicitly so that
-    mx.checkpoint differentiates through them."""
-    C, N = cfg["C"], x.shape[0]
-
-    def make_chunk(src, dst):  # integer indices are closed over (no VJP w.r.t. indices)
-        ops = edge_ops(src.astype(mx.int32), dst.astype(mx.int32), N, C)
-        return lambda x, x_edge, wig, wie: edge_messages(
-            S, p, C, x, x_edge, wig, wie, ops
-        )
-
-    n = cfg.get("chunk")
-    if not n:
-        return make_chunk(src, dst)(x, x_edge, wig, wie)
-    out = 0
-    for s in range(0, src.shape[0], n):
-        sl = slice(s, s + n)
-        f = mx.checkpoint(make_chunk(src[sl], dst[sl]))
-        out = out + f(x, x_edge[sl], wig[sl], wie[sl])
-    return out
-
-
 def csd_embedding(S, charge, spin, dataset):
-    """Charge / spin / dataset embedding [1, C]."""
     chg = S["bb.charge_embedding.rand_emb.weight"][charge + 100]
     spn = S["bb.spin_embedding.rand_emb.weight"][spin]
     ds = S[f"bb.dataset_embedding.dataset_emb_dict.{dataset}.weight"]
@@ -158,9 +123,6 @@ def csd_embedding(S, charge, spin, dataset):
 
 
 def mole_coefficients(S, Z, charge, spin, dataset, include_self=False):
-    """Expert mixing coefficients [experts] (fairchem set_MOLE_coefficients, one system):
-    routing MLP on [mean composition embedding, csd embedding], softmax + 0.005.
-    include_self: UMA-S-1.2 also averages in a zero row (its composition-mean bug)."""
     comp = S["bb.composition_embedding.weight"][mx.array(Z)].sum(0) / (
         len(Z) + include_self
     )
@@ -175,7 +137,7 @@ def energy_fn(S, cfg, pos, cell, Z, src, dst, offsets, charge, spin, dataset):
     N = pos.shape[0]
     b = "bb."
     csd = csd_embedding(S, charge, spin, dataset)
-    # geometry (differentiable w.r.t. pos and cell)
+    ops = edge_ops(src.astype(mx.int32), dst.astype(mx.int32), N, C)
     vec = pos[src] - pos[dst] + offsets @ cell
     # padding edges (src == dst, zero offset; also the dummy edge of an isolated system, as in
     # fairchem) are placed beyond the cutoff: envelope 0, no contribution, no gradient
@@ -184,10 +146,8 @@ def energy_fn(S, cfg, pos, cell, Z, src, dst, offsets, charge, spin, dataset):
     dist = mx.linalg.norm(vec, axis=-1)
     q = quat_edge_to_y(vec / dist[:, None])  # gamma = 0 (reference is patched to match)
     wig = wigner_l012(q, S[b + "wigner_data.custom_kernels.C_l2"])
-    # node init
     x0 = S[b + "sphere_embedding.weight"][Z] + csd
     x = mx.concatenate([x0[:, None], mx.zeros((N, (L + 1) ** 2 - 1, C))], 1)
-    # edge features
     d = dist / cutoff
     p_ = 5.0
     env = 1 + d**p_ * (
@@ -208,14 +168,13 @@ def energy_fn(S, cfg, pos, cell, Z, src, dst, offsets, charge, spin, dataset):
     wie = wig * env[:, None]  # rotation back, with the envelope
     # edge degree embedding: the radial weights rotated back as m = 0 messages
     rad = radial_mlp(S, b + "edge_degree_embedding.rad_func", x_edge) / 5.0
-    x = x + edge_ops(src.astype(mx.int32), dst.astype(mx.int32), N, C)[2](rad, wie)
-    # message-passing blocks
+    x = x + ops[2](rad, wie)
     for i in range(nl):
         p = f"{b}blocks.{i}"
         res = x
         x = rms_norm_sh(S, p + ".norm_1", x)
         x = mx.concatenate([x[:, :1] + csd, x[:, 1:]], 1)
-        x = edgewise_chunked(S, p, cfg, x, x_edge, wig, wie, src, dst) + res
+        x = edge_messages(S, p, x, x_edge, wig, wie, ops) + res
         res = x
         x = rms_norm_sh(S, p + ".norm_2", x)
         a = p + ".atom_wise"
@@ -223,10 +182,8 @@ def energy_fn(S, cfg, pos, cell, Z, src, dst, offsets, charge, spin, dataset):
         y = so3_linear(S, a + ".so3_linear_1", x)
         y = gate(S, a + ".act", gs, y, L)
         x = so3_linear(S, a + ".so3_linear_2", y) + res
-        for key, target in (
-            ("charge_ch", charge),
-            ("spin_ch", spin - 1),
-        ):  # balance_channels
+        # balance_channels
+        for key, target in (("charge_ch", charge), ("spin_ch", spin - 1)):
             if cfg.get(key) and cfg[key][1] > cfg[key][0]:
                 s, e_ = cfg[key]
                 ch = x[:, 0, s:e_]
@@ -241,13 +198,11 @@ def energy_fn(S, cfg, pos, cell, Z, src, dst, offsets, charge, spin, dataset):
 
 
 def postprocess(E, F, refs, Z):
-    """Raw model output -> physical units: normalizer (rmsd, mean) and element references."""
     rmsd, mean, elem = refs
     return E * rmsd + mean + float(np.asarray(elem)[np.asarray(Z)].sum()), F * rmsd
 
 
 def efs(S, cfg, pos, cell, *graph):
-    """Energy, forces, stress (same virial formula as fairchem outputs.compute_forces_and_stress)."""
     f = lambda p, c: energy_fn(S, cfg, p, c, *graph)
     E, (gp, gc) = mx.value_and_grad(f, argnums=(0, 1))(pos, cell)
     pv = (gp[:, :, None] * pos[:, None, :]).sum(0)

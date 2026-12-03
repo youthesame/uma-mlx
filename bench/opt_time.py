@@ -1,8 +1,3 @@
-"""Wall time of MLX + optimizer on the test molecules, split into calculator time and the rest.
-
-Usage: uv run -- python opt_time.py [optimizer]   (optimizer: sella | ...; see OPTS)
-"""
-
 import sys
 import time
 
@@ -24,7 +19,15 @@ def timed(*a, **k):
 
 
 calc.calculate = timed
-sella = lambda **kw: lambda a: Sella(a, internal=True, order=0, logfile=None, **kw)
+sella = lambda **kw: (
+    lambda a: Sella(
+        a,
+        internal=True,
+        order=0,
+        logfile=None,  # ty: ignore[invalid-argument-type]
+        **kw,
+    )
+)
 OPTS = {
     "sella": sella(),
     "sella-iter": sella(iterative_stepper=1),

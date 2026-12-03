@@ -1,9 +1,7 @@
-"""Organic test molecules: SMILES -> RDKit ETKDG + MMFF geometry -> ASE Atoms."""
-
 import numpy as np
 from ase import Atoms
 from rdkit import Chem
-from rdkit.Chem import AllChem
+from rdkit.Chem import rdDistGeom, rdForceFieldHelpers
 
 SMILES = {
     "ethanol": "CCO",
@@ -16,8 +14,8 @@ SMILES = {
 
 def from_smiles(smi, seed=0):
     m = Chem.AddHs(Chem.MolFromSmiles(smi))
-    AllChem.EmbedMolecule(m, randomSeed=seed)
-    AllChem.MMFFOptimizeMolecule(m)
+    rdDistGeom.EmbedMolecule(m, randomSeed=seed)
+    rdForceFieldHelpers.MMFFOptimizeMolecule(m)
     a = Atoms([x.GetSymbol() for x in m.GetAtoms()], m.GetConformer().GetPositions())
     a.info.update(charge=Chem.GetFormalCharge(m), spin=1)
     return a
@@ -33,7 +31,6 @@ def kabsch_rmsd(a, b):
 
 
 def waters(n, seed=0):
-    """n randomly oriented water molecules on a 3.1 A grid (4 x 4 per layer)."""
     from ase.build import molecule
 
     rng = np.random.default_rng(seed)

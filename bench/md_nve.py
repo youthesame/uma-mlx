@@ -1,5 +1,3 @@
-"""NVE MD with the MLX UMA calculator: energy conservation + spot check vs official fairchem."""
-
 import sys
 import time
 

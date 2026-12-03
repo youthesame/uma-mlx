@@ -1,10 +1,3 @@
-"""Same optimizer, two calculators: official fairchem (CPU) vs MLX (GPU) for organic molecules.
-
-Usage: uv run -- python opt_versus.py [molecule ...]
-Prints wall time (energy evaluation before the run excluded: MOLE merge / warm-up), force calls,
-ms per call, speedup and the final-structure agreement between the two calculators.
-"""
-
 import sys
 import time
 
@@ -18,10 +11,14 @@ from uma_mlx import UMACalculator
 FMAX = 0.01
 OPTS = {
     "BFGS": lambda a: BFGS(a, logfile=None),
-    "LBFGS": lambda a: LBFGS(a, logfile=None),
+    "LBFGS": lambda a: LBFGS(a, logfile=None),  # ty: ignore[invalid-argument-type]
     "FIRE": lambda a: FIRE(a, logfile=None),
     "Sella": lambda a: Sella(
-        a, internal=True, order=0, logfile=None, exact_geodesic=False
+        a,
+        internal=True,
+        order=0,
+        logfile=None,  # ty: ignore[invalid-argument-type]
+        exact_geodesic=False,
     ),
 }
 calcs = {"official": official("omol"), "mlx": UMACalculator(task_name="omol")}

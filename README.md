@@ -56,7 +56,7 @@ For molecular dynamics and other workflows, use the calculator with ASE as usual
 
 ## Validation
 
-We compared uma-mlx with the official fairchem implementation, run in fp32 on the CPU. fairchem picks a random rotation angle about each edge on every call, which moves its own results by about 1e-6 eV between calls. For the comparison we fix that angle to 0 in both implementations. `uv run pytest` repeats the single-point comparisons below on every commit.
+We compared uma-mlx with the official fairchem implementation, run in fp32 on the CPU. fairchem picks a random rotation angle about each edge on every call, which moves its own results by about 1e-6 eV between calls. For the comparison we fix that angle to 0 in both implementations. `uv run pytest` repeats the single-point comparisons below (`tests/test_vs_official.py`).
 
 Single-point energy and forces:
 
@@ -98,21 +98,10 @@ One force call is 10 to 14 times faster. With Sella the overall gain is smaller,
 
 ## Development
 
-| Path | Contents |
-|---|---|
-| `src/uma_mlx/model.py` | the model |
-| `src/uma_mlx/kernels.py` | Metal kernels |
-| `src/uma_mlx/calculator.py` | ASE calculator |
-| `src/uma_mlx/relax.py` | relaxation settings |
-| `src/uma_mlx/convert.py` | checkpoint conversion |
-| `src/uma_mlx/cli.py` | command line |
-| `tests/test_vs_official.py` | agreement with the official implementation |
-| `tests/test_cli.py` | command line tests |
-| `bench/` | speed benchmarks; `official.py` builds the official calculator for comparison |
-| `third_party/` | the fairchem clone, not tracked by git |
-| [docs/adr/](docs/adr/) | design decisions, including the speedups that were tried and rejected |
-
-Run the tests with `uv run pytest`, which takes about 20 seconds. On every commit, pre-commit runs ruff, ty and pytest.
+- `uv run pytest` runs every test in about 20 seconds (skipping the Lean check unless `lean` is on PATH). It needs the Apple Silicon GPU and the converted model (`uma-mlx setup`).
+- `uv run pytest -m "not official"` runs the checkpoint-free tests (including the Metal kernel VJPs) in a few seconds; pre-commit runs them with ty and ruff on every commit.
+- `uv run crosshair check --analysis_kind=asserts verify/crosshair_padding.py` proves the contracts of the edge padding for all nonnegative integers.
+- `nix shell . -c uv run pytest tests/test_lean_tables.py` checks the Lean 4 proofs in `verify/lean/` and that the tables in `kernels.py` equal the proved ones. `flake.nix` pins Lean.
 
 ## License
 

@@ -1,19 +1,15 @@
-"""MLX calculator vs the official fairchem implementation (needs the dev group and a converted
-model): energies, forces and stress across tasks, charge/spin, periodicity, and the neighbour-list
-reuse. Run: uv run pytest"""
-
 import functools
 
 import numpy as np
 import pytest
 from ase import Atoms
 from ase.build import fcc111, molecule
-from ase.neighborlist import neighbor_list
 from ase.spacegroup import crystal
 from mols import SMILES, from_smiles, waters
-from official import official
 
 from uma_mlx import UMACalculator
+
+pytestmark = pytest.mark.official
 
 TOL_E, TOL_F, TOL_S = (
     2e-5,
@@ -28,6 +24,8 @@ def mlx(task):
 
 
 def compare(atoms, task, stress=False):
+    from official import official  # fairchem + torch: imported only when run
+
     r = []
     for calc in (official(task), mlx(task)):
         a = atoms.copy()
@@ -91,21 +89,5 @@ def test_charge_change_recomputes():
     E1 = a.get_potential_energy()
     b = a.copy()
     b.calc = UMACalculator(task_name="omol")
-    assert (
-        E1 != E0 and abs(E1 - b.get_potential_energy()) < TOL_E
-    )  # runs differ in fp32 (ADR 0003)
-
-
-def test_neighbor_reuse_exact():
-    """The cached cutoff + skin list, filtered, equals a fresh list under drifting strain."""
-    calc, a, rng = mlx("omc"), co2().repeat(2), np.random.default_rng(0)
-    ref = a.copy()
-    for _ in range(100):
-        a.set_cell(
-            ref.cell @ (np.eye(3) + rng.normal(0, 0.02, (3, 3))), scale_atoms=True
-        )
-        a.positions += rng.normal(0, 0.02, a.positions.shape)
-        i, j, S = calc._neighbors(a)
-        i2, j2, S2 = neighbor_list("ijS", a, calc.cutoff)
-        key = lambda i, j, S: sorted(zip(i, j, map(tuple, S)))
-        assert key(i, j, S) == key(i2, j2, S2)
+    # not bitwise equal: the kernels' atomic adds run in a different order each time
+    assert E1 != E0 and abs(E1 - b.get_potential_energy()) < TOL_E

@@ -1,37 +1,19 @@
-"""Fused Metal kernels (with custom VJPs) for the non-GEMM parts of the edge message pass.
-
-gather_rotate:  m[e, i, c] = sum_j wig[e, i, j] * xcat[e, j, c] * rad[e, k(i), c]
-                xcat[e] = concat(x[src[e]], x[dst[e]]) along channels (2C), k(i) = radial row of
-                coefficient i (m0: 0..2, m+-1: 3,4,3,4, m+-2: 5,5). Written as the three m-blocks
-                m0 [E, 3*2C], m1 [E, 4*2C], m2 [E, 2*2C] that the SO(2) GEMMs consume directly.
-so2_gate:       u0 [E, 5C] (gates for l = 1, 2, then the m0 rows), u1 [E, 4C], u2 [E, 2C] ->
-                o[i] = v[i] * sigmoid(g[l(i)]) over the m-blocks, g[0] = v[0] (SiLU on l = 0).
-rotate_scatter: out[dst[e], j, c] += sum_i wig[e, i, j] * o[e, i, c] (wig^T, times the envelope),
-                o given as the GEMM outputs o0 [E, 3C], o1 [E, 4C], o2 [E, 2C].
-edge_degree:    rotate_scatter of o0 alone (the 9 pairs P0 on the m0 rows).
-wig maps l-ordered coefficients (j) to m-ordered ones (i): a permutation (mappingReduced.to_m) of
-the block-diagonal Wigner matrix D, so it is stored as the 35 nonzero entries [E, 35] of D's
-l = 0, 1, 2 blocks (row-major, PAIRS gives their (i, j)). The loops are generated fully unrolled.
-Index arrays are int32 and closed over (no gradient). Channels map to threads, one threadgroup per
-edge, so the Wigner-gradient reduction over channels stays in threadgroup memory.
-"""
-
 import mlx.core as mx
 
 # l-ordered index of each m-ordered coefficient (mappingReduced.to_m)
 TO_M = [0, 2, 6, 3, 7, 1, 5, 8, 4]
 L_M = [0, 1, 2, 1, 2, 1, 2, 2, 2]  # l of each m-ordered coefficient
+# wig[e, i, j] = w[e, k] for (i, j) = PAIRS[k]
 PAIRS = [
     (TO_M.index(s + r), s + j)
     for s, n in ((0, 1), (1, 3), (4, 5))
     for r in range(n)
     for j in range(n)
-]  # wig[e, i, j] = w[e, k] for (i, j) = PAIRS[k]
+]
 KROW = [0, 1, 2, 3, 4, 3, 4, 5, 5]
 NP = len(PAIRS)
-P0 = [
-    k for k, (i, _) in enumerate(PAIRS) if i < 3
-]  # the pairs acting on the m0 rows (9)
+# the pairs acting on the m0 rows (9)
+P0 = [k for k, (i, _) in enumerate(PAIRS) if i < 3]
 
 _LOAD9 = """
     float {v}[9];
@@ -55,8 +37,6 @@ def _sum(terms):
 
 
 def _rows(out, v, by_row, ks=range(NP)):
-    """out[r] = sum of w[k] * v[...] over PAIRS[k] = (i, j), k in ks, as straight-line code.
-    by_row: r = i, v[j] (wig @ v); else r = j, v[i] (wig^T @ v)."""
     lines = []
     for r in range(9):
         t = [
@@ -69,8 +49,6 @@ def _rows(out, v, by_row, ks=range(NP)):
 
 
 def _reduce(g, h, store, ks=range(NP)):
-    """grad[ks[c]] = sum over channels of g[i] h[j], (i, j) = PAIRS[ks[c]]: simd_sum, then across
-    simdgroups; store writes s for slot c."""
     n = len(ks)
     lines = [
         f"    threadgroup float red[(W / 32) * {n}];",
@@ -275,7 +253,6 @@ _ed_bwd = mx.fast.metal_kernel(
 
 
 def _run(kernel, inputs, C, W, E, shapes, init=None):
-    """init: fill value for outputs that are accumulated into (None: every element is written)."""
     return kernel(
         inputs=inputs,
         template=[("C", C)],
@@ -302,8 +279,6 @@ def _(primals, cot, _out):
 
 
 def edge_ops(src, dst, N, C):
-    """gather_rotate(x, wig, rad) -> (m0, m1, m2), rotate_scatter(o0, o1, o2, wie) -> [N, 9, C]
-    and edge_degree(o0, wie) = rotate_scatter(o0, 0, 0, wie) for a fixed graph (src, dst int32 [E])."""
     E = src.shape[0]
     blocks = lambda w: [(E, 3 * w), (E, 4 * w), (E, 2 * w)]
 

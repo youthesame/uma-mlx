@@ -1,6 +1,3 @@
-"""Official fairchem reference (dev dependency) for tests/ and bench/: the checkpoint the MLX
-weights were converted from, with the random Wigner gamma set to 0 as in the MLX port."""
-
 import functools
 
 import fairchem.core.models.uma.escn_md as M
@@ -12,7 +9,7 @@ from uma_mlx.convert import read_meta
 
 MODEL = "uma-s-1p2p1"
 _orig = M.axis_angle_wigner_hybrid
-M.axis_angle_wigner_hybrid = lambda v, lmax, **kw: _orig(
+M.axis_angle_wigner_hybrid = lambda v, lmax, **kw: _orig(  # ty: ignore[invalid-assignment]
     v, lmax, gamma=torch.zeros(v.shape[0], dtype=v.dtype), **kw
 )
 
