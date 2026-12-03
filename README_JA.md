@@ -98,22 +98,6 @@ M4 Pro、メモリ 64 GB で計測しました。どちらの列も同じ最適�
 
 ## 開発
 
-| パス | 中身 |
-|---|---|
-| `src/uma_mlx/model.py` | モデル |
-| `src/uma_mlx/kernels.py` | Metal カーネル |
-| `src/uma_mlx/calculator.py` | ASE calculator |
-| `src/uma_mlx/relax.py` | 構造最適化の設定 |
-| `src/uma_mlx/padding.py` | 辺の数のパディング |
-| `src/uma_mlx/convert.py` | チェックポイントの変換 |
-| `src/uma_mlx/cli.py` | コマンドライン |
-| `tests/test_vs_official.py` | 公式実装との一致の確認 |
-| `tests/test_kernels.py` | Metal カーネルとその VJP を、密な MLX の参照実装と比べるテスト |
-| `bench/` | ベンチマーク。`official.py` が比較用に公式実装の計算機を作る |
-| [bench/README.md](bench/README.md) | 既定値の根拠になった測定と、試して不採用にした高速化 |
-| `verify/` | 辺のパディングの CrossHair 契約と、カーネルの添字表の Lean 4 による証明 |
-| `third_party/` | fairchem の clone。git では管理しない |
-
 - `uv run pytest` はすべてのテストを約 20 秒で実行します（`lean` が PATH に無い場合、Lean 検証はスキップされます）。Apple Silicon の GPU と、変換済みのモデル（`uma-mlx setup`）が必要です。
 - `uv run pytest -m "not official"` はモデル不要のテスト（Metal カーネルの VJP 検証を含む）を数秒で実行します。commit のたびに pre-commit が ty・ruff とあわせて実行します。
 - `uv run crosshair check --analysis_kind=asserts verify/crosshair_padding.py` は、辺のパディングの契約をすべての非負整数について証明します。

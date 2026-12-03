@@ -98,22 +98,6 @@ One force call is 10 to 14 times faster. With Sella the overall gain is smaller,
 
 ## Development
 
-| Path | Contents |
-|---|---|
-| `src/uma_mlx/model.py` | the model |
-| `src/uma_mlx/kernels.py` | Metal kernels |
-| `src/uma_mlx/calculator.py` | ASE calculator |
-| `src/uma_mlx/relax.py` | relaxation settings |
-| `src/uma_mlx/padding.py` | padded edge counts |
-| `src/uma_mlx/convert.py` | checkpoint conversion |
-| `src/uma_mlx/cli.py` | command line |
-| `tests/test_vs_official.py` | agreement with the official implementation |
-| `tests/test_kernels.py` | Metal kernels and their VJPs against dense MLX references |
-| `bench/` | benchmarks; `official.py` builds the official calculator for comparison |
-| [bench/README.md](bench/README.md) | the measurements behind the defaults, and the speedups that were tried and rejected |
-| `verify/` | CrossHair contracts of the edge padding, Lean 4 proofs of the kernels' index tables |
-| `third_party/` | the fairchem clone, not tracked by git |
-
 - `uv run pytest` runs every test in about 20 seconds (skipping the Lean check unless `lean` is on PATH). It needs the Apple Silicon GPU and the converted model (`uma-mlx setup`).
 - `uv run pytest -m "not official"` runs the checkpoint-free tests (including the Metal kernel VJPs) in a few seconds; pre-commit runs them with ty and ruff on every commit.
 - `uv run crosshair check --analysis_kind=asserts verify/crosshair_padding.py` proves the contracts of the edge padding for all nonnegative integers.
